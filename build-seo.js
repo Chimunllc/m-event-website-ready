@@ -556,15 +556,45 @@ const CAT_CSS = SHELL_CSS + `
   @media (max-width:640px) { h1 { font-size:24px; } }
 `;
 
+// Хайлтын үгэнд тааруулсан гарчиг, тайлбар (2026-12-20).
+// Search Console: «ширээ сандал түрээс» хуудас 7 хоногт 288 удаа гарч 5 удаа л дарагдсан.
+// Хүмүүс «ширээ сандал түрээс», «ширээний бүтээлэг» гэж хайдаг тул эдгээр үгийг үнийн хамт
+// гарчиг, тайлбарт оруулав. Үнэ ДАТАНААС (нөөцтэй барааны хамгийн бага хоногийн үнэ) гарна.
+const minPriceWhere = (items, re, not) => {
+  const ps = items
+    .filter(p => (p.type === 'service' || Number(p.stock) > 0) && !bundleDays(p)
+      && re.test(String(p.name || '')) && !(not && not.test(String(p.name || ''))))
+    .map(p => Number(p.price) || 0).filter(n => n > 0).sort((a, b) => a - b);
+  return ps[0] || 0;
+};
+const CAT_SEO = {
+  'shiree-sandal': c => {
+    const chair = minPriceWhere(c.items, /сандал/i, /тууз|углаа|ширээ/i);
+    const table = minPriceWhere(c.items, /ширээ/i, /тууз|углаа|бүтээлэг|сандал/i);
+    const cloth = minPriceWhere(c.items, /бүтээлэг/i);
+    const parts = [];
+    if (chair) parts.push('сандал ' + fmt(chair));
+    if (table) parts.push('ширээ ' + fmt(table));
+    if (cloth) parts.push('ширээний бүтээлэг ' + fmt(cloth));
+    return {
+      title: 'Ширээ сандал түрээс, ширээний бүтээлэг | ' + BRAND,
+      desc: 'Ширээ сандал түрээс. '
+        + (parts.length ? 'Хоногийн үнэ: ' + parts.join(', ') + '-өөс. ' : '')
+        + 'Улаанбаатар доторх хүргэлт, 2+ хоногт 20% хөнгөлөлт. 7755-1010.',
+    };
+  },
+};
+
 function categoryPage(c) {
   const url = catUrl(c);
   const prices = c.items.map(p => Number(p.price) || 0).filter(n => n > 0).sort((a, b) => a - b);
   const lo = prices[0] || 0, hi = prices[prices.length - 1] || 0;
   const inStock = c.items.filter(p => p.type === 'service' || Number(p.stock) > 0).length;
-  const title = c.name + ' түрээс | Улаанбаатар | ' + BRAND;
   // Тайлбар нь ДАТАНААС гарна — загварын дүүргэлт бичвэр биш. Тоо, үнэ, нөхцөл
   // нь хуудас бүрд өөр бөгөөд каталог өөрчлөгдөхөд өөрөө шинэчлэгдэнэ.
-  const desc = clampWords(c.name + ' түрээслэнэ — ' + c.items.length + ' төрөл, '
+  const seo = CAT_SEO[c.slug] && CAT_SEO[c.slug](c);
+  const title = seo ? seo.title : c.name + ' түрээс | Улаанбаатар | ' + BRAND;
+  const desc = seo ? clampWords(seo.desc, 300) : clampWords(c.name + ' түрээслэнэ — ' + c.items.length + ' төрөл, '
     + fmt(lo) + '-өөс. Улаанбаатар доторх хүргэлт, 2+ хоногт 20% хөнгөлөлт. '
     + 'Захиалга: 7755-1010.', 300);
   const firstImg = (c.items.find(p => /^https?:\/\//.test(p.photo || '')) || {}).photo || (SITE + '/og-image.png');
