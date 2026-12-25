@@ -1660,18 +1660,30 @@ var ERR_FOREIGN_SRC = /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i;
 //    (`ERR_FOREIGN_SRC` барихгүй) «window.webkit.messageHandlers undefined»
 //    алдаа манайх мэт бүртгэгддэг байв. Манай код `window.webkit`-д хүрдэггүй.
 //    ⚠ Аппын `ERR_FOREIGN_MSG`-тэй ИЖИЛ — нэгийг нь зэрэг зас.
-var ERR_FOREIGN_MSG = /webkit\.messageHandlers|messageHandlers|iabjs|__fbNative/i;
-function errIsNoise(msg, src) {
+//    `window._META.IABInnerFrame` = мөн Facebook-ийн шахсан код (fp 18b250704b0d).
+var ERR_FOREIGN_MSG = /webkit\.messageHandlers|messageHandlers|iabjs|__fbNative|IABInnerFrame/i;
+// ⛔ СТЕКИЙН ФРЭЙМ БҮР ГАДНЫХ БОЛ МАНАЙ КОД БИШ (fp 622954ed6271: chrome-extension://…).
+//    Нэг ч https фрэйм байвал ЖИНХЭНЭ алдаа. Стекгүй бол таамаглахгүй — бүртгэнэ.
+//    ⚠ Аппын `_errStackIsForeign`-тэй ИЖИЛ дүрэм.
+function errStackIsForeign(stack) {
+  var frames = String(stack || '').split(/\n|\s\|\s/).filter(function (l) { return /^\s*at\s/.test(l); });
+  return frames.length > 0 && frames.every(function (l) {
+    var u = l.match(/[a-z][a-z0-9+.-]*:\/\//i);
+    return u ? !/^https?:/i.test(u[0]) : /<anonymous>|\[native code\]/i.test(l);
+  });
+}
+function errIsNoise(msg, src, stack) {
   var m = String(msg || '');
   if (!m || m === 'Script error.') return true;
   if (/ResizeObserver loop/i.test(m)) return true;
   if (ERR_FOREIGN_SRC.test(String(src || ''))) return true;
   if (ERR_FOREIGN_MSG.test(m)) return true;
+  if (errStackIsForeign(stack)) return true;
   return false;
 }
 function reportErr(msg, src, stack) {
   try {
-    if (errIsNoise(msg, src)) return;                   // гадны/хор хөнөөлгүй чимээ
+    if (errIsNoise(msg, src, stack)) return;                   // гадны/хор хөнөөлгүй чимээ
     if (_errCount >= 10) return;                        // нэг зочноос дээд тал нь 10
     const key = String(msg || '').slice(0, 120) + '|' + String(src || '').slice(0, 80);
     if (_errSeen.has(key)) return;
@@ -1700,6 +1712,16 @@ window.addEventListener('unhandledrejection', (e) => {
   const r = e && e.reason;
   reportErr((r && r.message) || String(r), location.pathname, r && r.stack);
 });
+
+// Зураг ачаалагдаагүй: хүрээг нь орлуулах төрхтэй болгоод зургийг авна.
+// ⚠ Жагсаалт дахин зурагдвал зураг хуудаснаас ХЭДИЙН салсан байж болно (эцэггүй) —
+//    тэр үед хийх юм байхгүй. Өмнө нь энд «null … classList» алдаа гардаг байв (fp 916ed00463b0).
+function imgGone(img, cls) {
+  const box = img.parentNode;
+  if (!box) return;
+  if (box.classList) box.classList.add(cls);
+  img.remove();
+}
 
 /* ==================== STATE ==================== */
 const state = {
@@ -2350,7 +2372,7 @@ function cardHtml(p, idx) {
   const inCart = !isGroup && state.cart.find(x => x.id === p.id);
   const eager = (idx != null && idx < 6);
   const imgAttrs = eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy" fetchpriority="low"';
-  const photo = p.photo ? `<img src="${escapeHtml(p.photo)}" alt="${escapeHtml(p.name)}" ${imgAttrs} decoding="async" sizes="(max-width:720px) 45vw, 232px" onerror="this.closest('.card-img').classList.add('placeholder');this.remove()">` : '';
+  const photo = p.photo ? `<img src="${escapeHtml(p.photo)}" alt="${escapeHtml(p.name)}" ${imgAttrs} decoding="async" sizes="(max-width:720px) 45vw, 232px" onerror="imgGone(this,'placeholder')">` : '';
   const isPkg = p.type === 'package';
   const _pp = isPkg ? packageParts(p) : [];
   const pkgBadge = isPkg ? '<span class="card-pkg-badge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>Багц</span>' : '';
@@ -2630,7 +2652,7 @@ function renderGallery(p) {
   img.classList.toggle('noimg', !imgs.length);
   if (!imgs.length) { img.innerHTML = ''; return; }
   if (imgs.length === 1) {
-    img.innerHTML = `<img id="m-img-main" src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.name)}" onerror="this.parentNode.classList.add('noimg');this.remove()">`;
+    img.innerHTML = `<img id="m-img-main" src="${escapeHtml(imgs[0])}" alt="${escapeHtml(p.name)}" onerror="imgGone(this,'noimg')">`;
     return;
   }
   // Олон зураг: хуруугаар шударна (scroll-snap). Утсанд цэг, компьютерт жижиг зураг заана.
