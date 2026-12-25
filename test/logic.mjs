@@ -788,9 +788,10 @@ ok('SCAN: алдаа мэдээлэгч өөрөө унахгүй (catch бай�
 
 // Гадны код — засах боломжгүй. Бүртгэвэл Issue үүсч жинхэнэ алдаа живнэ.
 // (fp f11405417bbb: Facebook-ийн дотоод браузер өөрийн скриптээ шахаад унагасан.)
+runInContext(extractFn('errStackIsForeign'), efp);
 runInContext(extractFn('errIsNoise'), efp);
 runInContext('var ERR_FOREIGN_SRC = ' + /^(?!https?:)[a-z][a-z0-9+.-]*:\/\//i.toString() + ';', efp);
-runInContext('var ERR_FOREIGN_MSG = ' + /webkit\.messageHandlers|messageHandlers|iabjs|__fbNative/i.toString() + ';', efp);
+runInContext(SRC.match(/^var ERR_FOREIGN_MSG = .*$/m)[0], efp);   // бодит эх кодоос
 ok('алдаа: in-app браузерын шахсан код тоохгүй (fp f11405417bbb)',
    efp.errIsNoise('Uncaught SyntaxError: Unexpected end of input', 'iabjs://iab_inner_frame_ota'));
 ok('алдаа: өргөтгөлийн алдаа тоохгүй', efp.errIsNoise('x', 'chrome-extension://a/x.js'));
@@ -802,7 +803,28 @@ ok('алдаа: in-app браузерын гүүрийн алдаа тоохгү
    efp.errIsNoise("undefined is not an object (evaluating 'window.webkit.messageHandlers')", 'https://mevent.mn/?fbclid=x'));
 ok('алдаа: манай жинхэнэ алдаа шүүгдэхгүй', !efp.errIsNoise('TypeError: x is not a function', 'https://mevent.mn/index.html'));
 ok('SCAN: reportErr эхлээд чимээг шүүнэ',
-   /function reportErr[\s\S]{0,120}errIsNoise\(msg, src\)\) return;/.test(SRC));
+   /function reportErr[\s\S]{0,120}errIsNoise\(msg, src, stack\)\) return;/.test(SRC));
+ok('алдаа: Facebook-ийн IABInnerFrame код тоохгүй (fp 18b250704b0d)',
+   efp.errIsNoise("undefined is not an object (evaluating 'window._META.IABInnerFrame')", 'https://mevent.mn/?fbclid=x'));
+ok('алдаа: өргөтгөлийн стектэй алдаа тоохгүй (fp 622954ed6271)',
+   efp.errIsNoise("Cannot read properties of undefined (reading 'M_ID')", '/', 'TypeError: x\n    at h (chrome-extension://abc/200.js:1:761)'));
+ok('алдаа: стек дотор манай https фрэйм байвал барина',
+   !efp.errIsNoise('boom', '/', 'E\n    at <anonymous>:1:1\n    at f (https://mevent.mn/:2000:5)'));
+
+// Зураг ачаалагдаагүй ч алдаа гарахгүй — хуудаснаас салсан (эцэггүй) зураг дээр ч (fp 916ed00463b0)
+{
+  const ig = createContext({});
+  runInContext(extractFn('imgGone'), ig);
+  let removed = 0, added = [];
+  const box = { classList: { add: (c) => added.push(c) } };
+  ig.imgGone({ parentNode: box, remove: () => removed++ }, 'placeholder');
+  ok('зураг: унасан зураг арилж, хүрээ placeholder болно', removed === 1 && added[0] === 'placeholder');
+  let threw = false;
+  try { ig.imgGone({ parentNode: null, remove: () => {} }, 'placeholder'); } catch (e) { threw = true; }
+  ok('зураг: салсан зураг дээр алдаа шидэхгүй (fp 916ed00463b0)', !threw);
+  ok('SCAN: onerror дотор эцэг элементэд хамгаалалтгүй хандахгүй',
+     !/onerror="[^"]*(closest\([^)]*\)|parentNode|parentElement)\./.test(SRC));
+}
 
 /* ── 20. ГЭРЭЭ: сайт зөвхөн НИЙТИЙН харагдацаас уншина ───────────────────── */
 // ⚠ Сайт өмнө нь `products` хүснэгтээс шууд уншиж, «юу харагдах» дүрмээ ӨӨРӨӨ
