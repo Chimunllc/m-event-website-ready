@@ -1211,6 +1211,21 @@ eq('хөлс: 5 цаг = 60,000', ff(5), 60000);
   ok('scan: хуучин хатуу «Гадуур авах/буцаах бүрт» бичвэр байхгүй', !/Гадуур авах\/буцаах бүрт/.test(SRC));
 }
 
+/* ── Захиалга илгээсний дараах төлбөрийн карт: данс нь аппын үнийн санал, гэрээтэй ижил ─── */
+{
+  const pay = SRC.match(/\n  PAY: (\{[\s\S]*?\n  \}),/);
+  ok('данс: CONFIG.PAY бий', !!pay);
+  const ctxP = createContext({ fmt: (n) => n + '₮' });
+  runInContext('const CONFIG = { PAY: ' + pay[1] + ' };\n' + extractFn('payRows'), ctxP);
+  const rows = (t, g) => JSON.parse(runInContext(`JSON.stringify(payRows('${t}', 1949, ${g}).map(r => r.copy))`, ctxP));
+  eq('данс: хувь хүн → захирлын данс, дүн цэвэр тоо, утга = дугаар', rows('person', 63360).join('|'), '3155107584|63360|1949');
+  eq('данс: байгууллага → компанийн орлогын данс', rows('org', 63360).join('|'), '1245166926|63360|1949');
+  eq('данс: дүнгүй бол дүнгийн мөр гарахгүй', rows('person', 0).join('|'), '3155107584|1949');
+  ok('данс: зарлага, валютын данс сайтад ороогүй', !/124516692[78]/.test(SRC));
+  ok('scan: карт захиалагчийн төрлөөр зурагдана', /paintPayCard\(custType, orderNum,/.test(SRC));
+  ok('scan: амлалттай и-мэйлийн алхам байхгүй, Залгах ба Messenger бий', !/success-mail/.test(SRC) && /id="success-call" href="tel:/.test(SRC) && /id="success-msgr" href="https:\/\/m\.me\/mevent\.rent"/.test(SRC));
+}
+
 /* ── Дүн ──────────────────────────────────────────────────────────────────── */
 if (fails.length) {
   console.log(`❌ LOGIC FAIL — ${pass} тэнцсэн, ${fails.length} унасан`);
